@@ -4,13 +4,13 @@ A 3D endless runner game built with Flutter and the Flame engine.
 
 ## Gameplay
 
-The player runs forward automatically on a procedurally generated road. Navigate three lanes to collect coins and avoid obstacles. Speed increases over time.
+The player runs forward automatically on a procedurally generated road. Navigate three lanes to collect coins and avoid obstacles. Game speed increases over time, scaling difficulty naturally.
 
 - Move between 3 lanes (left, center, right)
 - Jump over obstacles
 - Slide under barriers
-- Collect rotating coins for points
-- Score is based on distance + coins collected
+- Collect coins for points
+- Score based on distance and coins collected
 
 ## Controls
 
@@ -25,60 +25,52 @@ The player runs forward automatically on a procedurally generated road. Navigate
 
 ```
 lib/
-  main.dart                    -- App entry point
+  main.dart
   game/
-    endless_runner_game.dart   -- Game orchestrator
+    endless_runner_game.dart    -- Main game loop and rendering
     components/
-      player/                  -- Player state, physics, penguin rendering
-      obstacles/               -- Obstacle types with object pooling
-      coins/                   -- Coin patterns with object pooling
-      world/                   -- Procedural road, environment, sky, mountains
-      particles/               -- Dust, coin sparkle, jump, death effects
+      player/                   -- Player state and penguin rendering
+      obstacles/                -- Obstacle types with object pooling
+      coins/                    -- Coin patterns with object pooling
+      world/                    -- Road, environment, sky, mountains
+      particles/                -- Visual particle effects
     systems/
-      input_system.dart        -- Keyboard and swipe input handling
-      scoring_system.dart      -- Distance, coins, high score tracking
-      difficulty_system.dart   -- Progressive speed and gap scaling
-      collision_system.dart    -- 3D AABB collision detection
+      input_system.dart         -- Keyboard and swipe input
+      scoring_system.dart       -- Score tracking
+      difficulty_system.dart    -- Speed and gap scaling
+      collision_system.dart     -- 3D collision detection
     ui/
-      hud_overlay.dart         -- Score and coin display
-      menu_screen.dart         -- Home screen
-      pause_menu.dart          -- Pause overlay
-      game_over_screen.dart    -- Score summary and restart
-      settings_screen.dart     -- Music and sound toggles
+      hud_overlay.dart          -- Score and coin HUD
+      menu_screen.dart          -- Home screen
+      pause_menu.dart           -- Pause overlay
+      game_over_screen.dart     -- Score summary
+      settings_screen.dart      -- Audio toggles
     audio/
-      audio_manager.dart       -- BGM and SFX management
+      audio_manager.dart        -- BGM and SFX
     utils/
-      constants.dart           -- Game constants
-      math_utils.dart          -- Vec3 math
-      game_camera.dart         -- 3D perspective camera projection
+      constants.dart            -- Game configuration
+      math_utils.dart           -- Vector math
+      game_camera.dart          -- Perspective camera
 ```
 
 ## Packages
 
 - `flame` ^1.29.0 -- Game engine
-- `flame_audio` ^2.1.0 -- Audio management
+- `flame_audio` ^2.1.0 -- Audio playback
 
-## Procedural Spawning
+## Spawning
 
-### Obstacles
-An `ObstaclePool` recycles `ObstacleComponent` objects. Obstacles are spawned ahead of the player at dynamically adjusted gaps that decrease as speed increases. Types include barriers (orange/white striped), cones, crates, and boxes. 1-2 lanes are occupied per spawn. Obstacles behind the player are deactivated for reuse.
+Obstacles and coins use object pooling. Objects are spawned ahead of the player and recycled when behind. Obstacle gaps decrease as speed increases. Coins use three spawn patterns: single, line, and arc. Environment objects (trees, rocks) are placed on both sides of the road with randomized spacing.
 
-### Coins
-A `CoinPool` manages coin recycling. Three spawn patterns are used: single coin, line (3 in a row), and arc (staircase). Coins rotate continuously and bob up and down. Collection triggers a particle burst, sound effect, and score increment.
+## Camera
 
-### Environment
-Trees and rocks are spawned on both sides of the road with randomized spacing. The sky uses a gradient with parallax mountain layers and a subtle starfield.
-
-## Lane Movement
-
-The player has a target lane (0, 1, 2) with smooth interpolation between positions. The 3D camera follows the player's lane offset, creating a subtle tracking effect. Lane width is 2.0 world units.
+Third-person perspective camera follows the player with smooth interpolation. The camera tracks lane position, creating a subtle dolly effect. Lane width is 2.0 world units.
 
 ## Performance
 
 - Object pooling for obstacles, coins, and particles
-- Only active, visible objects are rendered
-- Objects behind the camera are culled
-- All visuals are drawn with primitive shapes -- no texture assets
+- Spatial culling for off-screen objects
+- Primitive shape rendering -- no texture assets
 
 ## Setup
 
@@ -86,5 +78,3 @@ The player has a target lane (0, 1, 2) with smooth interpolation between positio
 flutter pub get
 flutter run
 ```
-
-Audio files should be placed in `assets/audio/` directory (bgm.mp3, jump.wav, coin.wav, crash.wav, click.wav).
