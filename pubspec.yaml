@@ -1,5 +1,5 @@
 name: opensurfer
-description: "A 3D endless runner game built with Flutter and Flame."
+description: "A 3D endless runner game with pseudo-3D road rendering."
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -9,8 +9,6 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  flame: ^1.29.0
-  flame_audio: ^2.1.0
   cupertino_icons: ^1.0.8
 
 dev_dependencies:
@@ -20,6 +18,3 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-
-  assets:
-    - assets/audio/
