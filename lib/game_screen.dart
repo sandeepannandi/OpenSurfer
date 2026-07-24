@@ -21,8 +21,8 @@ class _DuckPainter extends CustomPainter {
     final h = size.height;
 
     // ── 1. Ground Shadow (scales with jump height) ──
-    double shadowScale = (1.0 - (jumpHeight / 2.0)).clamp(0.25, 1.0);
-    double shadowBlur = 4.0 + (jumpHeight * 10.0).clamp(0.0, 22.0);
+    double shadowScale = (1.0 - (jumpHeight / 3.0)).clamp(0.25, 1.0);
+    double shadowBlur = 4.0 + (jumpHeight * 8.0).clamp(0.0, 22.0);
     
     final shadowPaint = Paint()
       ..color = Colors.black.withOpacity( (0.28 * shadowScale).clamp(0.06, 0.28))
@@ -48,7 +48,7 @@ class _DuckPainter extends CustomPainter {
     canvas.translate(-w / 2, -h * 0.64);
 
     // ── 3. Base Ball (Duck Body with 3D spherical shading) ──
-    final double bodyRadius = w * 0.36;
+    final double bodyRadius = w * 0.33;
     final Offset bodyCenter = Offset(w / 2, h * 0.64);
     
     final bodyPaint = Paint()
@@ -182,7 +182,7 @@ class _DuckPainter extends CustomPainter {
     canvas.drawCircle(
       Offset(rightEye.dx + eyeR * 0.3, rightEye.dy + eyeR * 0.3),
       eyeR * 0.15,
-      eyeHighlightPaint.withOpacity( 0.5),
+      eyeHighlightPaint..color = eyeHighlightPaint.color.withOpacity(0.5),
     );
 
     // ── 7. Beak (Cute orange 3D beak, no smile) ──

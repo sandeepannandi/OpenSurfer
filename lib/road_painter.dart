@@ -196,7 +196,7 @@ class RoadPainter extends CustomPainter {
       if (segZEnd < 0.01) continue;
 
       // Road dimensions relative to laneSpacing for 3 equal width lanes
-      double roadWidth = laneSpacing * 1.5;
+      double roadWidth = laneSpacing * 2.0;
       double rumbleWidth = roadWidth + 0.15;
       double shoulderWidth = roadWidth + 0.45;
 
