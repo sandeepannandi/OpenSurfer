@@ -1,573 +1,254 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'scene_projection.dart';
 import 'game_object.dart';
 import 'road_painter.dart';
 
 // ─────────────────────────────────────────────────────────
-// 3D Sports Car Painter — detailed yellow supercar with
-// curved body, wheel arches, dual exhaust, grille, and
-// realistic 3D shading from a top-down perspective view.
+// DUCK PAINTER — yellow waddling duck with head + body, 3D shading
 // ─────────────────────────────────────────────────────────
-class _CarPainter extends CustomPainter {
+class _DuckPainter extends CustomPainter {
+  final double rotation; // waddling rotation/bobbing
+  final double jumpHeight; // 0 = on ground, positive = in air
+
+  _DuckPainter({this.rotation = 0, this.jumpHeight = 0});
+
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
 
-    // Curved body shape helpers — sports car silhouette
-    // Car is viewed from above/rear: front (top, narrow) -> rear (bottom, wide)
+    // ── 1. Ground Shadow (scales with jump height) ──
+    double shadowScale = (1.0 - (jumpHeight / 2.0)).clamp(0.25, 1.0);
+    double shadowBlur = 4.0 + (jumpHeight * 10.0).clamp(0.0, 22.0);
     
-    // Body width at different vertical positions (t = 0..1, top to bottom)
-    double bodyWidth(double t) => (0.08 + 0.14 * t) * w;
-    double bodyLeft(double t) => w / 2 - bodyWidth(t);
-    double bodyRight(double t) => w / 2 + bodyWidth(t);
-
-    // ── 0. Car Shadow ──
     final shadowPaint = Paint()
-      ..color = Colors.black.withValues(alpha: 0.4)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12);
-    final shadowPath = Path()
-      ..moveTo(bodyLeft(1.0) - w * 0.04, h * 0.94)
-      ..quadraticBezierTo(w * 0.5 - w * 0.5, h * 1.06, bodyRight(1.0) + w * 0.04, h * 0.94)
-      ..quadraticBezierTo(w * 0.5, h * 0.80, bodyLeft(1.0) - w * 0.04, h * 0.94)
-      ..close();
-    canvas.drawPath(shadowPath, shadowPaint);
-
-    // ── 1. Main Body (curved supercar shape) ──
-    final bodyPath = Path();
-    // Top-left (front left nose)
-    bodyPath.moveTo(bodyLeft(0.0) + w * 0.01, h * 0.01);
-    // Top-right (front right nose)
-    bodyPath.lineTo(bodyRight(0.0) - w * 0.01, h * 0.01);
-    // Right side — bezier curve for wheel arch bulge
-    bodyPath.lineTo(bodyRight(0.1), h * 0.08);
-    bodyPath.quadraticBezierTo(bodyRight(0.0) + w * 0.06, h * 0.18, bodyRight(0.15) + w * 0.02, h * 0.22);
-    // Right door area
-    bodyPath.lineTo(bodyRight(0.38), h * 0.38);
-    // Right rear wheel arch
-    bodyPath.quadraticBezierTo(bodyRight(0.0) + w * 0.08, h * 0.60, bodyRight(0.55) + w * 0.02, h * 0.65);
-    // Right rear quarter
-    bodyPath.lineTo(bodyRight(0.75), h * 0.78);
-    // Bottom-right (rear right)
-    bodyPath.lineTo(bodyRight(1.0), h * 0.97);
-    // Bottom edge with slight curve
-    bodyPath.quadraticBezierTo(w / 2, h * 1.01, bodyLeft(1.0), h * 0.97);
-    // Left side
-    bodyPath.lineTo(bodyLeft(0.75), h * 0.78);
-    bodyPath.lineTo(bodyLeft(0.55) - w * 0.02, h * 0.65);
-    // Left rear wheel arch
-    bodyPath.quadraticBezierTo(bodyLeft(0.0) + w * 0.08, h * 0.60, bodyLeft(0.38) - w * 0.02, h * 0.38);
-    // Left door area
-    bodyPath.lineTo(bodyLeft(0.15) - w * 0.02, h * 0.22);
-    // Left front wheel arch
-    bodyPath.quadraticBezierTo(bodyLeft(0.0) - w * 0.06, h * 0.18, bodyLeft(0.1), h * 0.08);
-    bodyPath.close();
-
-    // 3D body gradient — lighter on top (front facing the sun), darker at bottom
-    final bodyShader = LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: const [
-        Color(0xFFFFF59D), // bright yellow-white (front hood)
-        Color(0xFFFFEE58), // sunny yellow
-        Color(0xFFFFCA28), // warm yellow
-        Color(0xFFFFB300), // amber
-        Color(0xFFFF8F00), // deep amber (rear)
-      ],
-      stops: const [0.0, 0.15, 0.35, 0.6, 1.0],
-    ).createShader(Rect.fromLTWH(0, 0, w, h));
-
-    canvas.drawPath(bodyPath, Paint()
-      ..shader = bodyShader
-      ..style = PaintingStyle.fill,
-    );
-
-    // Body outline
-    canvas.drawPath(bodyPath, Paint()
-      ..color = const Color(0xFFE65100).withValues(alpha: 0.6)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5,
-    );
-
-    // ── 2. Front Grille ──
-    final grillePath = Path()
-      ..moveTo(w / 2 - w * 0.04, h * 0.02)
-      ..lineTo(w / 2 + w * 0.04, h * 0.02)
-      ..lineTo(w / 2 + w * 0.05, h * 0.07)
-      ..lineTo(w / 2 - w * 0.05, h * 0.07)
-      ..close();
-    canvas.drawPath(grillePath, Paint()..color = const Color(0xFF1A1A1A));
-    
-    // Grille horizontal bars
-    for (int i = 0; i < 4; i++) {
-      double gy = h * 0.03 + i * 0.01 * h;
-      canvas.drawLine(
-        Offset(w / 2 - w * 0.035, gy),
-        Offset(w / 2 + w * 0.035, gy),
-        Paint()..color = const Color(0xFF424242)..strokeWidth = 1.0,
-      );
-    }
-
-    // ── 3. Hood Power Dome ──
-    final hoodPath = Path()
-      ..moveTo(bodyLeft(0.05), h * 0.05)
-      ..lineTo(bodyRight(0.05), h * 0.05)
-      ..quadraticBezierTo(w / 2, h * 0.08, bodyRight(0.18), h * 0.18)
-      ..lineTo(bodyLeft(0.18), h * 0.18)
-      ..quadraticBezierTo(w / 2, h * 0.15, bodyLeft(0.05), h * 0.05)
-      ..close();
-    canvas.drawPath(hoodPath, Paint()
-      ..color = Colors.white.withValues(alpha: 0.15),
-    );
-
-    // Hood center line
-    canvas.drawLine(
-      Offset(w / 2, h * 0.07),
-      Offset(w / 2, h * 0.17),
-      Paint()
-        ..color = const Color(0xFFE65100).withValues(alpha: 0.3)
-        ..strokeWidth = 1.0,
-    );
-
-    // ── 4. Front Fender Vents ──
-    final ventPaint = Paint()..color = const Color(0xFF1A1A1A).withValues(alpha: 0.6);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(bodyLeft(0.08), h * 0.12, w * 0.04, h * 0.03),
-        const Radius.circular(2),
+      ..color = Colors.black.withOpacity( (0.28 * shadowScale).clamp(0.06, 0.28))
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, shadowBlur);
+      
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(w / 2, h * 0.93),
+        width: w * 0.65 * shadowScale,
+        height: h * 0.12 * shadowScale,
       ),
-      ventPaint,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(bodyRight(0.08) - w * 0.04, h * 0.12, w * 0.04, h * 0.03),
-        const Radius.circular(2),
-      ),
-      ventPaint,
+      shadowPaint,
     );
 
-    // ── 5. Windshield (curved) ──
-    final wsPath = Path()
-      ..moveTo(bodyLeft(0.18) + w * 0.03, h * 0.18)
-      ..quadraticBezierTo(bodyLeft(0.18) + w * 0.02, h * 0.16, bodyLeft(0.18) + w * 0.01, h * 0.18)
-      ..lineTo(bodyRight(0.18) - w * 0.01, h * 0.18)
-      ..quadraticBezierTo(bodyRight(0.18) - w * 0.02, h * 0.16, bodyRight(0.18) - w * 0.03, h * 0.18)
-      ..lineTo(bodyRight(0.38) - w * 0.04, h * 0.36)
-      ..lineTo(bodyLeft(0.38) + w * 0.04, h * 0.36)
-      ..close();
+    // ── 2. Duck Waddling / Bobbing ──
+    final double tilt = math.sin(rotation * 2.8) * 0.09;
+    final double bob = math.sin(rotation * 5.6).abs() * 4.0;
+
+    canvas.save();
+    canvas.translate(0, bob);
+    canvas.translate(w / 2, h * 0.64);
+    canvas.rotate(tilt);
+    canvas.translate(-w / 2, -h * 0.64);
+
+    // ── 3. Base Ball (Duck Body with 3D spherical shading) ──
+    final double bodyRadius = w * 0.36;
+    final Offset bodyCenter = Offset(w / 2, h * 0.64);
     
-    final wsPaint = Paint()..shader = LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: const [
-        Color(0xFFB3E5FC),
-        Color(0xFF4FC3F7),
-        Color(0xFF0288D1),
-      ],
-    ).createShader(wsPath.getBounds());
-    canvas.drawPath(wsPath, wsPaint);
+    final bodyPaint = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(-0.35, -0.35),
+        radius: 0.95,
+        colors: const [
+          Color(0xFFFFFFE0),
+          Color(0xFFFFEB3B),
+          Color(0xFFFBC02D),
+          Color(0xFFE65100),
+        ],
+        stops: const [0.0, 0.45, 0.85, 1.0],
+      ).createShader(Rect.fromCircle(center: bodyCenter, radius: bodyRadius));
+      
+    canvas.drawCircle(bodyCenter, bodyRadius, bodyPaint);
 
-    // Windshield border
-    canvas.drawPath(wsPath, Paint()
-      ..color = const Color(0xFF01579B).withValues(alpha: 0.5)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0,
+    // Specular shine on body
+    canvas.drawCircle(
+      Offset(bodyCenter.dx - bodyRadius * 0.3, bodyCenter.dy - bodyRadius * 0.3),
+      bodyRadius * 0.18,
+      Paint()..color = Colors.white.withOpacity( 0.3),
     );
 
-    // Windshield reflection streak
-    final wsReflect = Path()
-      ..moveTo(bodyLeft(0.20) + w * 0.06, h * 0.20)
-      ..lineTo(bodyLeft(0.20) + w * 0.12, h * 0.20)
-      ..lineTo(bodyLeft(0.36) + w * 0.10, h * 0.34)
-      ..lineTo(bodyLeft(0.36) + w * 0.04, h * 0.34)
-      ..close();
-    canvas.drawPath(wsReflect, Paint()
-      ..color = Colors.white.withValues(alpha: 0.35),
+    // 3D wing with drop-shadow effect
+    final wingShadowPaint = Paint()
+      ..color = const Color(0xFFE65100).withOpacity( 0.3)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(w / 2 - bodyRadius * 0.05, h * 0.69),
+        width: bodyRadius * 1.1,
+        height: bodyRadius * 0.66,
+      ),
+      wingShadowPaint,
     );
 
-    // ── 6. A-Pillars (windscreen frame) ──
-    final pillarPaint = Paint()
-      ..color = const Color(0xFF1A1A1A)
-      ..strokeWidth = 2.0
-      ..style = PaintingStyle.stroke;
-    canvas.drawLine(
-      Offset(bodyLeft(0.18) + w * 0.02, h * 0.19),
-      Offset(bodyLeft(0.38) + w * 0.04, h * 0.36),
-      Paint()
-        ..color = const Color(0xFF1A1A1A)
-        ..strokeWidth = 2.0,
-    );
-    canvas.drawLine(
-      Offset(bodyRight(0.18) - w * 0.02, h * 0.19),
-      Offset(bodyRight(0.38) - w * 0.04, h * 0.36),
-      Paint()
-        ..color = const Color(0xFF1A1A1A)
-        ..strokeWidth = 2.0,
+    final wingPaint = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(-0.2, -0.2),
+        radius: 1.0,
+        colors: const [
+          Color(0xFFFFF59D),
+          Color(0xFFFFEE58),
+          Color(0xFFFBC02D),
+        ],
+        stops: const [0.0, 0.5, 1.0],
+      ).createShader(Rect.fromCenter(
+        center: Offset(w / 2 - bodyRadius * 0.1, h * 0.67),
+        width: bodyRadius * 0.95,
+        height: bodyRadius * 0.62,
+      ));
+      
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(w / 2 - bodyRadius * 0.1, h * 0.67),
+        width: bodyRadius * 0.95,
+        height: bodyRadius * 0.62,
+      ),
+      wingPaint,
     );
 
-    // ── 7. Roof (dark tinted) ──
-    final roofPath = Path()
-      ..moveTo(bodyLeft(0.38) + w * 0.04, h * 0.36)
-      ..lineTo(bodyRight(0.38) - w * 0.04, h * 0.36)
-      ..lineTo(bodyRight(0.52) - w * 0.04, h * 0.50)
-      ..lineTo(bodyLeft(0.52) + w * 0.04, h * 0.50)
-      ..close();
-    canvas.drawPath(roofPath, Paint()
+    // ── 4. Neck / Body Joint Shadow ──
+    final neckShadowPaint = Paint()
+      ..color = const Color(0xFFF57F17).withOpacity( 0.35)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(w / 2, h * 0.45),
+        width: bodyRadius * 0.9,
+        height: bodyRadius * 0.22,
+      ),
+      neckShadowPaint,
+    );
+
+    // ── 5. Top Ball (Duck Head with 3D Shading) ──
+    final double headRadius = w * 0.25;
+    final Offset headCenter = Offset(w / 2, h * 0.36);
+    
+    final headPaint = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(-0.35, -0.35),
+        radius: 0.95,
+        colors: const [
+          Color(0xFFFFFFE0),
+          Color(0xFFFFEB3B),
+          Color(0xFFFBC02D),
+          Color(0xFFE65100),
+        ],
+        stops: const [0.0, 0.4, 0.8, 1.0],
+      ).createShader(Rect.fromCircle(center: headCenter, radius: headRadius));
+      
+    canvas.drawCircle(headCenter, headRadius, headPaint);
+
+    canvas.drawCircle(
+      Offset(headCenter.dx - headRadius * 0.32, headCenter.dy - headRadius * 0.35),
+      headRadius * 0.22,
+      Paint()..color = Colors.white.withOpacity( 0.4),
+    );
+    canvas.drawCircle(
+      Offset(headCenter.dx - headRadius * 0.4, headCenter.dy - headRadius * 0.43),
+      headRadius * 0.08,
+      Paint()..color = Colors.white.withOpacity( 0.65),
+    );
+
+    // ── 6. Eyes (No smile, cute black 3D looking dots with glint) ──
+    final eyePaint = Paint()..color = const Color(0xFF1E1E1E);
+    final double eyeR = headRadius * 0.16;
+    final Offset leftEye = Offset(w / 2 - headRadius * 0.36, h * 0.32);
+    final Offset rightEye = Offset(w / 2 + headRadius * 0.36, h * 0.32);
+    
+    canvas.drawCircle(leftEye, eyeR, eyePaint);
+    canvas.drawCircle(rightEye, eyeR, eyePaint);
+    
+    final eyeHighlightPaint = Paint()..color = Colors.white;
+    canvas.drawCircle(
+      Offset(leftEye.dx - eyeR * 0.3, leftEye.dy - eyeR * 0.3),
+      eyeR * 0.38,
+      eyeHighlightPaint,
+    );
+    canvas.drawCircle(
+      Offset(rightEye.dx - eyeR * 0.3, rightEye.dy - eyeR * 0.3),
+      eyeR * 0.38,
+      eyeHighlightPaint,
+    );
+    canvas.drawCircle(
+      Offset(leftEye.dx + eyeR * 0.3, leftEye.dy + eyeR * 0.3),
+      eyeR * 0.15,
+      eyeHighlightPaint..color = eyeHighlightPaint.color.withOpacity(0.5),
+    );
+    canvas.drawCircle(
+      Offset(rightEye.dx + eyeR * 0.3, rightEye.dy + eyeR * 0.3),
+      eyeR * 0.15,
+      eyeHighlightPaint.withOpacity( 0.5),
+    );
+
+    // ── 7. Beak (Cute orange 3D beak, no smile) ──
+    final upperBeakPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: const [
-          Color(0xFF424242),
-          Color(0xFF212121),
-          Color(0xFF1A1A1A),
+          Color(0xFFFFB74D),
+          Color(0xFFFF9800),
+          Color(0xFFE65100),
         ],
-      ).createShader(roofPath.getBounds()),
-    );
+      ).createShader(Rect.fromCenter(
+        center: Offset(w / 2, h * 0.39),
+        width: headRadius * 0.72,
+        height: headRadius * 0.3,
+      ));
 
-    // Roof highlight (glass reflection)
-    final roofHighlight = Path()
-      ..moveTo(bodyLeft(0.40) + w * 0.06, h * 0.38)
-      ..lineTo(bodyLeft(0.40) + w * 0.10, h * 0.38)
-      ..lineTo(bodyLeft(0.50) + w * 0.08, h * 0.48)
-      ..lineTo(bodyLeft(0.50) + w * 0.04, h * 0.48)
+    final upperBeakPath = Path()
+      ..moveTo(w / 2 - headRadius * 0.35, h * 0.39)
+      ..quadraticBezierTo(w / 2, h * 0.35, w / 2 + headRadius * 0.35, h * 0.39)
+      ..quadraticBezierTo(w / 2 + headRadius * 0.38, h * 0.42, w / 2, h * 0.44)
+      ..quadraticBezierTo(w / 2 - headRadius * 0.38, h * 0.42, w / 2 - headRadius * 0.35, h * 0.39)
       ..close();
-    canvas.drawPath(roofHighlight, Paint()
-      ..color = Colors.white.withValues(alpha: 0.12),
-    );
-
-    // ── 8. Rear Window ──
-    final rwPath = Path()
-      ..moveTo(bodyLeft(0.52) + w * 0.04, h * 0.50)
-      ..lineTo(bodyRight(0.52) - w * 0.04, h * 0.50)
-      ..lineTo(bodyRight(0.65) - w * 0.03, h * 0.62)
-      ..lineTo(bodyLeft(0.65) + w * 0.03, h * 0.62)
+      
+    final lowerBeakPaint = Paint()
+      ..color = const Color(0xFFD84315);
+      
+    final lowerBeakPath = Path()
+      ..moveTo(w / 2 - headRadius * 0.22, h * 0.43)
+      ..quadraticBezierTo(w / 2, h * 0.43, w / 2 + headRadius * 0.22, h * 0.43)
+      ..quadraticBezierTo(w / 2 + headRadius * 0.20, h * 0.47, w / 2, h * 0.48)
+      ..quadraticBezierTo(w / 2 - headRadius * 0.20, h * 0.47, w / 2 - headRadius * 0.22, h * 0.43)
       ..close();
-    canvas.drawPath(rwPath, Paint()
-      ..color = const Color(0xFF29B6F6).withValues(alpha: 0.6),
-    );
-    canvas.drawPath(rwPath, Paint()
-      ..color = const Color(0xFF01579B).withValues(alpha: 0.4)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0,
+
+    final beakShadowPaint = Paint()
+      ..color = const Color(0xFFBF360C).withOpacity( 0.4)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2);
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(w / 2, h * 0.45), width: headRadius * 0.6, height: headRadius * 0.08),
+      beakShadowPaint,
     );
 
-    // ── 9. Decklid / Trunk ──
-    final trunkPath = Path()
-      ..moveTo(bodyLeft(0.65), h * 0.62)
-      ..lineTo(bodyRight(0.65), h * 0.62)
-      ..lineTo(bodyRight(0.78), h * 0.75)
-      ..lineTo(bodyLeft(0.78), h * 0.75)
-      ..close();
-    canvas.drawPath(trunkPath, Paint()
-      ..color = const Color(0xFFFFB300).withValues(alpha: 0.3),
-    );
-
-    // ── 10. Rear Diffuser ──
-    final diffPath = Path()
-      ..moveTo(bodyLeft(0.78) - w * 0.01, h * 0.75)
-      ..lineTo(bodyRight(0.78) + w * 0.01, h * 0.75)
-      ..lineTo(bodyRight(1.0) + w * 0.01, h * 0.95)
-      ..lineTo(bodyLeft(1.0) - w * 0.01, h * 0.95)
-      ..close();
-    canvas.drawPath(diffPath, Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: const [
-          Color(0xFF616161),
-          Color(0xFF424242),
-          Color(0xFF212121),
-        ],
-      ).createShader(diffPath.getBounds()),
-    );
-
-    // ── 11. Dual Exhaust ──
-    final exhaustPaint = Paint()..color = const Color(0xFF9E9E9E);
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(w / 2 - w * 0.04, h * 0.92), width: w * 0.025, height: h * 0.015),
-      exhaustPaint,
-    );
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(w / 2 + w * 0.04, h * 0.92), width: w * 0.025, height: h * 0.015),
-      exhaustPaint,
-    );
-    // Exhaust tips inner
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(w / 2 - w * 0.04, h * 0.92), width: w * 0.012, height: h * 0.008),
-      Paint()..color = const Color(0xFF1A1A1A),
-    );
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(w / 2 + w * 0.04, h * 0.92), width: w * 0.012, height: h * 0.008),
-      Paint()..color = const Color(0xFF1A1A1A),
-    );
-
-    // ── 12. Headlights (front) — angular sports car lights ──
-    final hlPaint = Paint()..color = const Color(0xFFFFF9C4);
-    final hlGlow = Paint()
-      ..color = const Color(0xFFFFF9C4).withValues(alpha: 0.25)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
+    canvas.drawPath(lowerBeakPath, lowerBeakPaint);
+    canvas.drawPath(upperBeakPath, upperBeakPaint);
     
-    // Left headlight (angular shape)
-    final hlLeftPath = Path()
-      ..moveTo(bodyLeft(0.01) + w * 0.02, h * 0.01)
-      ..lineTo(bodyLeft(0.0) + w * 0.07, h * 0.01)
-      ..lineTo(bodyLeft(0.0) + w * 0.06, h * 0.05)
-      ..lineTo(bodyLeft(0.01) + w * 0.02, h * 0.04)
-      ..close();
-    canvas.drawPath(hlLeftPath, Paint()..shader = RadialGradient(
-      center: const Alignment(0.5, 0.5),
-      radius: 1.0,
-      colors: const [Colors.white, Color(0xFFFFF9C4), Color(0xFFFFEE58)],
-    ).createShader(hlLeftPath.getBounds()));
-    canvas.drawPath(hlLeftPath, Paint()..color = Colors.white.withValues(alpha: 0.3)..style = PaintingStyle.stroke..strokeWidth = 1.0);
-
-    // Right headlight
-    final hlRightPath = Path()
-      ..moveTo(bodyRight(0.01) - w * 0.02, h * 0.01)
-      ..lineTo(bodyRight(0.0) - w * 0.07, h * 0.01)
-      ..lineTo(bodyRight(0.0) - w * 0.06, h * 0.05)
-      ..lineTo(bodyRight(0.01) - w * 0.02, h * 0.04)
-      ..close();
-    canvas.drawPath(hlRightPath, Paint()..shader = RadialGradient(
-      center: const Alignment(0.5, 0.5),
-      radius: 1.0,
-      colors: const [Colors.white, Color(0xFFFFF9C4), Color(0xFFFFEE58)],
-    ).createShader(hlRightPath.getBounds()));
-    canvas.drawPath(hlRightPath, Paint()..color = Colors.white.withValues(alpha: 0.3)..style = PaintingStyle.stroke..strokeWidth = 1.0);
-
-    // Headlight glow on road
-    canvas.drawCircle(Offset(w / 2 - w * 0.15, h * 0.01), w * 0.04, hlGlow);
-    canvas.drawCircle(Offset(w / 2 + w * 0.15, h * 0.01), w * 0.04, hlGlow);
-
-    // ── 13. Taillights (rear) — sleek LED strips ──
-    final tlPaint = Paint()..color = const Color(0xFFFF1744);
-    
-    // Left taillight
-    final tlLeftPath = Path()
-      ..moveTo(bodyLeft(0.78), h * 0.78)
-      ..lineTo(bodyLeft(0.90), h * 0.88)
-      ..lineTo(bodyLeft(1.0), h * 0.96)
-      ..lineTo(bodyLeft(0.95), h * 0.96)
-      ..lineTo(bodyLeft(0.78) - w * 0.01, h * 0.82)
-      ..close();
-    canvas.drawPath(tlLeftPath, tlPaint);
-    
-    // Right taillight
-    final tlRightPath = Path()
-      ..moveTo(bodyRight(0.78), h * 0.78)
-      ..lineTo(bodyRight(0.90), h * 0.88)
-      ..lineTo(bodyRight(1.0), h * 0.96)
-      ..lineTo(bodyRight(0.95), h * 0.96)
-      ..lineTo(bodyRight(0.78) + w * 0.01, h * 0.82)
-      ..close();
-    canvas.drawPath(tlRightPath, tlPaint);
-
-    // Taillight glow
-    final tlGlow = Paint()
-      ..color = const Color(0xFFFF1744).withValues(alpha: 0.2)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
-    canvas.drawPath(tlLeftPath, tlGlow);
-    canvas.drawPath(tlRightPath, tlGlow);
-
-    // Center brake light (third brake light)
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(w / 2, h * 0.94), width: w * 0.06, height: h * 0.01),
-        const Radius.circular(2),
-      ),
-      Paint()..color = const Color(0xFFFF1744),
-    );
-
-    // ── 14. Wheels with Tire Tread ──
-    void drawWheel(double cx, double cy, double radius) {
-      // Tire shadow
-      canvas.drawCircle(
-        Offset(cx + 1, cy + 2),
-        radius,
-        Paint()
-          ..color = Colors.black.withValues(alpha: 0.3)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
-      );
-
-      // Tire
-      canvas.drawCircle(
-        Offset(cx, cy),
-        radius,
-        Paint()..color = const Color(0xFF1A1A1A),
-      );
-      // Tire tread pattern (small notches)
-      final treadPaint = Paint()
-        ..color = const Color(0xFF333333)
-        ..strokeWidth = 1.0;
-      for (int i = 0; i < 12; i++) {
-        double angle = i * (2 * math.pi / 12);
-        double innerR = radius * 0.85;
-        double outerR = radius * 0.97;
-        canvas.drawLine(
-          Offset(cx + math.cos(angle) * innerR, cy + math.sin(angle) * innerR),
-          Offset(cx + math.cos(angle) * outerR, cy + math.sin(angle) * outerR),
-          treadPaint,
-        );
-      }
-      // Tire sidewall highlight
-      canvas.drawCircle(
-        Offset(cx, cy),
-        radius * 0.82,
-        Paint()
-          ..color = const Color(0xFF2C2C2C)
-          ..style = PaintingStyle.fill,
-      );
-      // Alloy rim outer
-      canvas.drawCircle(
-        Offset(cx, cy),
-        radius * 0.60,
-        Paint()..color = const Color(0xFFBDBDBD),
-      );
-      // Alloy rim inner (darker)
-      canvas.drawCircle(
-        Offset(cx, cy),
-        radius * 0.52,
-        Paint()..color = const Color(0xFF757575),
-      );
-      // Rim center cap
-      canvas.drawCircle(
-        Offset(cx, cy),
-        radius * 0.18,
-        Paint()..color = const Color(0xFF424242),
-      );
-      // Spokes (sports car — 5 double spokes)
-      for (int i = 0; i < 5; i++) {
-        double angle = i * (2 * math.pi / 5);
-        double innerR = radius * 0.22;
-        double outerR = radius * 0.55;
-        // Main spoke
-        canvas.drawLine(
-          Offset(cx + math.cos(angle) * innerR, cy + math.sin(angle) * innerR),
-          Offset(cx + math.cos(angle) * outerR, cy + math.sin(angle) * outerR),
-          Paint()
-            ..color = const Color(0xFFE0E0E0)
-            ..strokeWidth = 2.5
-            ..strokeCap = StrokeCap.round,
-        );
-        // Secondary spoke (split spoke design)
-        double splitAngle = angle + 0.15;
-        canvas.drawLine(
-          Offset(cx + math.cos(splitAngle) * innerR * 1.3, cy + math.sin(splitAngle) * innerR * 1.3),
-          Offset(cx + math.cos(splitAngle) * outerR * 0.9, cy + math.sin(splitAngle) * outerR * 0.9),
-          Paint()
-            ..color = const Color(0xFFBDBDBD)
-            ..strokeWidth = 1.5
-            ..strokeCap = StrokeCap.round,
-        );
-      }
-    }
-
-    // Wheel positions — wider track for sports car look
-    double frontY = h * 0.13;
-    double rearY = h * 0.80;
-    double frontRadius = w * 0.055;
-    double rearRadius = w * 0.075;
-    double trackWidth = w * 0.15;
-
-    // Left front
-    drawWheel(w / 2 - trackWidth, frontY, frontRadius);
-    // Right front
-    drawWheel(w / 2 + trackWidth, frontY, frontRadius);
-    // Left rear
-    drawWheel(w / 2 - trackWidth - w * 0.01, rearY, rearRadius);
-    // Right rear
-    drawWheel(w / 2 + trackWidth + w * 0.01, rearY, rearRadius);
-
-    // ── 15. Side Skirts ──
-    final skirtPaint = Paint()
-      ..color = const Color(0xFF1A1A1A)
-      ..style = PaintingStyle.fill;
-    final skirtLeft = Path()
-      ..moveTo(bodyLeft(0.18) - w * 0.01, h * 0.20)
-      ..lineTo(bodyLeft(0.15) - w * 0.01, h * 0.20)
-      ..lineTo(bodyLeft(0.38) - w * 0.01, h * 0.38)
-      ..lineTo(bodyLeft(0.55) - w * 0.01, h * 0.52)
-      ..lineTo(bodyLeft(0.52) - w * 0.01, h * 0.54)
-      ..lineTo(bodyLeft(0.35) - w * 0.01, h * 0.40)
-      ..close();
-    canvas.drawPath(skirtLeft, skirtPaint);
-
-    final skirtRight = Path()
-      ..moveTo(bodyRight(0.18) + w * 0.01, h * 0.20)
-      ..lineTo(bodyRight(0.15) + w * 0.01, h * 0.20)
-      ..lineTo(bodyRight(0.38) + w * 0.01, h * 0.38)
-      ..lineTo(bodyRight(0.55) + w * 0.01, h * 0.52)
-      ..lineTo(bodyRight(0.52) + w * 0.01, h * 0.54)
-      ..lineTo(bodyRight(0.35) + w * 0.01, h * 0.40)
-      ..close();
-    canvas.drawPath(skirtRight, skirtPaint);
-
-    // ── 16. Side Mirrors ──
-    final mirrorPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: const [Color(0xFF424242), Color(0xFF1A1A1A)],
-      ).createShader(Rect.fromLTWH(0, 0, w, h));
-    // Left mirror
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(bodyLeft(0.25) - w * 0.03, h * 0.28), width: w * 0.06, height: h * 0.03),
-      mirrorPaint,
-    );
-    // Mirror stem left
-    canvas.drawLine(
-      Offset(bodyLeft(0.25), h * 0.29),
-      Offset(bodyLeft(0.25) - w * 0.03, h * 0.29),
+    canvas.drawPath(
+      Path()
+        ..moveTo(w / 2 - headRadius * 0.33, h * 0.40)
+        ..quadraticBezierTo(w / 2, h * 0.41, w / 2 + headRadius * 0.33, h * 0.40),
       Paint()
-        ..color = const Color(0xFF2C2C2C)
-        ..strokeWidth = 1.5,
-    );
-    // Right mirror
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(bodyRight(0.25) + w * 0.03, h * 0.28), width: w * 0.06, height: h * 0.03),
-      mirrorPaint,
-    );
-    // Mirror stem right
-    canvas.drawLine(
-      Offset(bodyRight(0.25), h * 0.29),
-      Offset(bodyRight(0.25) + w * 0.03, h * 0.29),
-      Paint()
-        ..color = const Color(0xFF2C2C2C)
+        ..color = const Color(0xFF3E2723).withOpacity( 0.5)
+        ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5,
     );
 
-    // ── 17. Body Highlights & Shine ──
-    // Left side highlight
-    final shineLeftPath = Path()
-      ..moveTo(bodyLeft(0.10) + w * 0.01, h * 0.10)
-      ..lineTo(bodyLeft(0.10) + w * 0.03, h * 0.10)
-      ..lineTo(bodyLeft(0.35) + w * 0.02, h * 0.36)
-      ..lineTo(bodyLeft(0.35) + w * 0.01, h * 0.36)
-      ..close();
-    canvas.drawPath(shineLeftPath, Paint()
-      ..color = Colors.white.withValues(alpha: 0.15),
-    );
-
-    // Right side highlight
-    final shineRightPath = Path()
-      ..moveTo(bodyRight(0.10) - w * 0.01, h * 0.10)
-      ..lineTo(bodyRight(0.10) - w * 0.03, h * 0.10)
-      ..lineTo(bodyRight(0.35) - w * 0.02, h * 0.36)
-      ..lineTo(bodyRight(0.35) - w * 0.01, h * 0.36)
-      ..close();
-    canvas.drawPath(shineRightPath, Paint()
-      ..color = Colors.white.withValues(alpha: 0.15),
-    );
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _DuckPainter oldDelegate) =>
+      oldDelegate.rotation != rotation || oldDelegate.jumpHeight != jumpHeight;
 }
 
 // ─────────────────────────────────────────────────────────
-// ENHANCED TREE PAINTER
+// ENHANCED TREE PAINTER — bigger, more natural trees
 // ─────────────────────────────────────────────────────────
 class _TreePainter extends CustomPainter {
   @override
@@ -577,67 +258,94 @@ class _TreePainter extends CustomPainter {
 
     // Shadow
     final shadowPaint = Paint()
-      ..color = Colors.black.withValues(alpha: 0.25)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
+      ..color = Colors.black.withOpacity( 0.25)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
     canvas.drawOval(
-      Rect.fromCenter(center: Offset(w / 2, h * 0.92), width: w * 0.7, height: h * 0.08),
+      Rect.fromCenter(center: Offset(w / 2, h * 0.94), width: w * 0.8, height: h * 0.08),
       shadowPaint,
     );
 
-    // Trunk
+    // Trunk (thicker)
     final trunkPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: const [Color(0xFF5D4037), Color(0xFF3E2723)],
+        colors: const [Color(0xFF6D4C41), Color(0xFF3E2723)],
       ).createShader(Rect.fromLTWH(0, 0, w, h));
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(w / 2, h * 0.72), width: w * 0.18, height: h * 0.55),
-        const Radius.circular(3),
+        Rect.fromCenter(center: Offset(w / 2, h * 0.74), width: w * 0.22, height: h * 0.55),
+        const Radius.circular(4),
       ),
       trunkPaint,
     );
 
-    // Foliage — three overlapping circles
+    // Foliage — more overlapping circles for fuller tree
     final foliageColors = [
       const Color(0xFF1B5E20),
       const Color(0xFF2E7D32),
       const Color(0xFF388E3C),
       const Color(0xFF43A047),
+      const Color(0xFF4CAF50),
     ];
 
+    // Bottom layer (larger, darker)
     canvas.drawCircle(
-      Offset(w * 0.3, h * 0.4), w * 0.35,
+      Offset(w * 0.3, h * 0.42), w * 0.38,
       Paint()..color = foliageColors[0],
     );
     canvas.drawCircle(
-      Offset(w * 0.7, h * 0.4), w * 0.35,
+      Offset(w * 0.7, h * 0.42), w * 0.38,
       Paint()..color = foliageColors[1],
     );
     canvas.drawCircle(
-      Offset(w * 0.5, h * 0.25), w * 0.40,
+      Offset(w * 0.15, h * 0.48), w * 0.28,
+      Paint()..color = foliageColors[0],
+    );
+    canvas.drawCircle(
+      Offset(w * 0.85, h * 0.48), w * 0.28,
+      Paint()..color = foliageColors[0],
+    );
+
+    // Mid layer
+    canvas.drawCircle(
+      Offset(w * 0.45, h * 0.30), w * 0.35,
       Paint()..color = foliageColors[2],
     );
     canvas.drawCircle(
-      Offset(w * 0.45, h * 0.15), w * 0.30,
+      Offset(w * 0.25, h * 0.30), w * 0.30,
+      Paint()..color = foliageColors[1],
+    );
+    canvas.drawCircle(
+      Offset(w * 0.65, h * 0.30), w * 0.30,
+      Paint()..color = foliageColors[2],
+    );
+
+    // Top layer (smaller, lighter)
+    canvas.drawCircle(
+      Offset(w * 0.42, h * 0.18), w * 0.32,
       Paint()..color = foliageColors[3],
+    );
+
+    // Tree top highlight
+    canvas.drawCircle(
+      Offset(w * 0.38, h * 0.12), w * 0.22,
+      Paint()..color = foliageColors[4],
     );
 
     // Foliage outline for depth
     final outlinePaint = Paint()
-      ..color = const Color(0xFF1B5E20).withValues(alpha: 0.4)
+      ..color = const Color(0xFF1B5E20).withOpacity( 0.3)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5;
-    canvas.drawCircle(Offset(w * 0.3, h * 0.4), w * 0.35, outlinePaint);
-    canvas.drawCircle(Offset(w * 0.7, h * 0.4), w * 0.35, outlinePaint);
-    canvas.drawCircle(Offset(w * 0.5, h * 0.25), w * 0.40, outlinePaint);
-    canvas.drawCircle(Offset(w * 0.45, h * 0.15), w * 0.30, outlinePaint);
+    canvas.drawCircle(Offset(w * 0.3, h * 0.42), w * 0.38, outlinePaint);
+    canvas.drawCircle(Offset(w * 0.7, h * 0.42), w * 0.38, outlinePaint);
+    canvas.drawCircle(Offset(w * 0.5, h * 0.30), w * 0.35, outlinePaint);
 
     // Light highlight on top foliage
     canvas.drawCircle(
-      Offset(w * 0.42, h * 0.12), w * 0.10,
-      Paint()..color = const Color(0xFF66BB6A).withValues(alpha: 0.3),
+      Offset(w * 0.38, h * 0.10), w * 0.12,
+      Paint()..color = const Color(0xFF81C784).withOpacity( 0.35),
     );
   }
 
@@ -646,7 +354,7 @@ class _TreePainter extends CustomPainter {
 }
 
 // ─────────────────────────────────────────────────────────
-// BUSH PAINTER
+// BUSH PAINTER — denser, more natural bushes
 // ─────────────────────────────────────────────────────────
 class _BushPainter extends CustomPainter {
   @override
@@ -656,14 +364,14 @@ class _BushPainter extends CustomPainter {
 
     // Shadow
     final shadowPaint = Paint()
-      ..color = Colors.black.withValues(alpha: 0.2)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+      ..color = Colors.black.withOpacity( 0.2)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
     canvas.drawOval(
-      Rect.fromCenter(center: Offset(w / 2, h * 0.85), width: w * 0.8, height: h * 0.1),
+      Rect.fromCenter(center: Offset(w / 2, h * 0.88), width: w * 0.85, height: h * 0.1),
       shadowPaint,
     );
 
-    // Bush body — rounded green shape
+    // Bush body — rounded green shape with gradient
     final bushPaint = Paint()
       ..shader = RadialGradient(
         center: const Alignment(0.0, -0.3),
@@ -676,24 +384,28 @@ class _BushPainter extends CustomPainter {
       ).createShader(Rect.fromLTWH(0, 0, w, h));
 
     canvas.drawOval(
-      Rect.fromCenter(center: Offset(w / 2, h * 0.55), width: w * 0.85, height: h * 0.7),
+      Rect.fromCenter(center: Offset(w / 2, h * 0.52), width: w * 0.90, height: h * 0.75),
       bushPaint,
     );
 
-    // Second overlapping oval for natural shape
+    // Overlapping ovals for natural shape
     canvas.drawOval(
-      Rect.fromCenter(center: Offset(w * 0.35, h * 0.6), width: w * 0.6, height: h * 0.65),
-      Paint()..color = const Color(0xFF43A047).withValues(alpha: 0.6),
+      Rect.fromCenter(center: Offset(w * 0.32, h * 0.58), width: w * 0.65, height: h * 0.70),
+      Paint()..color = const Color(0xFF43A047).withOpacity( 0.6),
     );
     canvas.drawOval(
-      Rect.fromCenter(center: Offset(w * 0.65, h * 0.6), width: w * 0.6, height: h * 0.65),
-      Paint()..color = const Color(0xFF2E7D32).withValues(alpha: 0.6),
+      Rect.fromCenter(center: Offset(w * 0.68, h * 0.58), width: w * 0.65, height: h * 0.70),
+      Paint()..color = const Color(0xFF2E7D32).withOpacity( 0.6),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(w * 0.5, h * 0.40), width: w * 0.60, height: h * 0.50),
+      Paint()..color = const Color(0xFF4CAF50).withOpacity( 0.4),
     );
 
     // Highlight
     canvas.drawOval(
-      Rect.fromCenter(center: Offset(w * 0.35, h * 0.35), width: w * 0.25, height: h * 0.15),
-      Paint()..color = const Color(0xFF81C784).withValues(alpha: 0.35),
+      Rect.fromCenter(center: Offset(w * 0.35, h * 0.32), width: w * 0.28, height: h * 0.18),
+      Paint()..color = const Color(0xFF81C784).withOpacity( 0.35),
     );
   }
 
@@ -702,7 +414,11 @@ class _BushPainter extends CustomPainter {
 }
 
 // ─────────────────────────────────────────────────────────
-// OBSTACLE PAINTER — construction barrier
+// OBSTACLE PAINTER — Jersey-style construction barrier (red + white chevron stripes, dark feet)
+// Inspired by the provided Three.js barrier: extruded red body, white diagonal chevron stripes, dark feet
+// ─────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
+// OBSTACLE PAINTER — striped orange/white barricade with 2 stands
 // ─────────────────────────────────────────────────────────
 class _ObstaclePainter extends CustomPainter {
   @override
@@ -710,75 +426,68 @@ class _ObstaclePainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
 
-    // Shadow
+    // ── 1. Ground Shadow ──
     final shadowPaint = Paint()
-      ..color = Colors.black.withValues(alpha: 0.3)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
+      ..color = Colors.black.withOpacity( 0.28)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
     canvas.drawOval(
-      Rect.fromCenter(center: Offset(w / 2, h * 0.92), width: w * 0.9, height: h * 0.08),
+      Rect.fromCenter(center: Offset(w / 2, h * 0.92), width: w * 0.85, height: h * 0.08),
       shadowPaint,
     );
 
-    // Main body
-    final bodyPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: const [
-          Color(0xFFE53935),
-          Color(0xFFC62828),
-          Color(0xFFB71C1C),
-        ],
-      ).createShader(Rect.fromLTWH(0, 0, w, h));
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(w * 0.05, h * 0.05, w * 0.9, h * 0.85),
-        const Radius.circular(6),
-      ),
-      bodyPaint,
-    );
+    // ── 2. Support Legs (2 stands) ──
+    final legStrokePaint = Paint()
+      ..color = const Color(0xFF424242)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.06
+      ..strokeCap = StrokeCap.round;
+      
+    // Left stand (A-frame legs)
+    canvas.drawLine(Offset(w * 0.20, h * 0.4), Offset(w * 0.12, h * 0.90), legStrokePaint);
+    canvas.drawLine(Offset(w * 0.20, h * 0.4), Offset(w * 0.28, h * 0.90), legStrokePaint);
+    
+    // Right stand (A-frame legs)
+    canvas.drawLine(Offset(w * 0.80, h * 0.4), Offset(w * 0.72, h * 0.90), legStrokePaint);
+    canvas.drawLine(Offset(w * 0.80, h * 0.4), Offset(w * 0.88, h * 0.90), legStrokePaint);
 
-    // Diagonal stripes (safety barrier look)
-    final stripePaint = Paint()..color = Colors.white.withValues(alpha: 0.85);
-    for (int i = 0; i < 6; i++) {
-      double offset = i * (h * 0.15);
-      final stripePath = Path()
-        ..moveTo(w * 0.05 + offset * 0.5, h * 0.05 + offset)
-        ..lineTo(w * 0.05 + offset * 0.5 + w * 0.3, h * 0.05 + offset)
-        ..lineTo(w * 0.05 + w * 0.9, h * 0.05 + offset + w * 0.25)
-        ..lineTo(w * 0.05 + w * 0.9 - w * 0.3, h * 0.05 + offset + w * 0.25)
-        ..close();
-      canvas.drawPath(stripePath, stripePaint);
+    // Stand horizontal braces
+    final bracePaint = Paint()
+      ..color = const Color(0xFF303030)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.04;
+    canvas.drawLine(Offset(w * 0.15, h * 0.70), Offset(w * 0.25, h * 0.70), bracePaint);
+    canvas.drawLine(Offset(w * 0.75, h * 0.70), Offset(w * 0.85, h * 0.70), bracePaint);
+
+    // ── 3. Main Stripe Board ──
+    final boardRect = Rect.fromLTRB(w * 0.05, h * 0.22, w * 0.95, h * 0.55);
+    final double stripeW = (w * 0.9) / 9;
+
+    // Alternating Orange & White vertical stripes
+    for (int i = 0; i < 9; i++) {
+      final stripeRect = Rect.fromLTWH(w * 0.05 + i * stripeW, h * 0.22, stripeW, h * 0.33);
+      final stripePaint = Paint()..color = (i % 2 == 0) ? const Color(0xFFFF6D00) : Colors.white;
+      canvas.drawRect(stripeRect, stripePaint);
     }
 
-    // Top bar
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(w * 0.02, h * 0.02, w * 0.96, h * 0.12),
-        const Radius.circular(4),
-      ),
-      Paint()..color = const Color(0xFFFFA000),
+    // Top highlight (3D edge)
+    canvas.drawRect(
+      Rect.fromLTRB(w * 0.05, h * 0.22, w * 0.95, h * 0.25),
+      Paint()..color = Colors.white.withOpacity( 0.25),
     );
 
-    // Bottom bar
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(w * 0.02, h * 0.86, w * 0.96, h * 0.12),
-        const Radius.circular(4),
-      ),
-      Paint()..color = const Color(0xFFFFA000),
+    // Bottom shadow
+    canvas.drawRect(
+      Rect.fromLTRB(w * 0.05, h * 0.52, w * 0.95, h * 0.55),
+      Paint()..color = Colors.black.withOpacity( 0.18),
     );
 
-    // Border
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(w * 0.05, h * 0.05, w * 0.9, h * 0.85),
-        const Radius.circular(6),
-      ),
+    // Board border
+    canvas.drawRect(
+      boardRect,
       Paint()
-        ..color = Colors.black.withValues(alpha: 0.3)
+        ..color = const Color(0xFF3E2723).withOpacity( 0.4)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
+        ..strokeWidth = 2.0,
     );
   }
 
@@ -799,7 +508,7 @@ class _CoinPainter extends CustomPainter {
 
     // Glow
     final glowPaint = Paint()
-      ..color = const Color(0xFFFFD600).withValues(alpha: 0.3)
+      ..color = const Color(0xFFFFD600).withOpacity( 0.3)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
     canvas.drawCircle(center, radius + 4, glowPaint);
 
@@ -819,7 +528,7 @@ class _CoinPainter extends CustomPainter {
     canvas.drawCircle(
       Offset(center.dx - radius * 0.25, center.dy - radius * 0.25),
       radius * 0.35,
-      Paint()..color = const Color(0xFFFDE74C).withValues(alpha: 0.5),
+      Paint()..color = const Color(0xFFFDE74C).withOpacity( 0.5),
     );
 
     // Dollar sign
@@ -844,7 +553,7 @@ class _CoinPainter extends CustomPainter {
     canvas.drawCircle(
       center, radius,
       Paint()
-        ..color = const Color(0xFFE65100).withValues(alpha: 0.5)
+        ..color = const Color(0xFFE65100).withOpacity( 0.5)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5,
     );
@@ -858,8 +567,10 @@ class _CoinPainter extends CustomPainter {
 // MAIN GAME SCREEN
 // ─────────────────────────────────────────────────────────
 class GameScreen extends StatefulWidget {
+  const GameScreen({super.key});
+
   @override
-  _GameScreenState createState() => _GameScreenState();
+  State<GameScreen> createState() => _GameScreenState();
 }
 
 class _GameScreenState extends State<GameScreen>
@@ -868,7 +579,7 @@ class _GameScreenState extends State<GameScreen>
   Duration _lastTime = Duration.zero;
 
   double cameraAbsoluteZ = 0.0;
-  double speed = 8.0; // Much slower start
+  double speed = 8.0;
   int score = 0;
   int coinsCollected = 0;
   bool isGameOver = false;
@@ -876,10 +587,19 @@ class _GameScreenState extends State<GameScreen>
 
   int currentLane = 0; // -1 (left), 0 (center), 1 (right)
   double playerX = 0.0;
-  double targetLaneX = 0.0;
+
+  // ── Jumping ──
+  bool isJumping = false;
+  double jumpVelocity = 0.0;
+  double playerY = 0.0; // positive = up (jumping)
+  double ballRotation = 0.0;
 
   List<GameObject> objects = [];
   double lastSpawnZ = 10.0;
+
+  // Lane spacing constants — REDUCED for mobile screen fit
+  static const double laneSpacing = 0.9;
+  static const double maxLaneX = 1.1;
 
   @override
   void initState() {
@@ -896,14 +616,17 @@ class _GameScreenState extends State<GameScreen>
   void startGame() {
     setState(() {
       cameraAbsoluteZ = 0.0;
-      speed = 8.0;
+      speed = 12.0;
       score = 0;
       coinsCollected = 0;
       isGameOver = false;
       isStarted = true;
       currentLane = 0;
-      targetLaneX = 0.0;
       playerX = 0.0;
+      isJumping = false;
+      jumpVelocity = 0.0;
+      playerY = 0.0;
+      ballRotation = 0.0;
       objects.clear();
       lastSpawnZ = 10.0;
       _lastTime = Duration.zero;
@@ -924,30 +647,49 @@ class _GameScreenState extends State<GameScreen>
     // Cap dt to prevent huge jumps
     if (dt > 0.05) dt = 0.05;
 
+    const double gravity = 30.0;
+
     setState(() {
       // Move camera forward
       cameraAbsoluteZ += speed * dt;
       score = (cameraAbsoluteZ / 10).toInt();
-      speed += dt * 0.08; // gradual speed increase (slower acceleration)
+      speed += dt * 0.12;
 
-      // Smooth lane movement with easing (wider lanes for bigger scale)
-      double targetX = currentLane * 1.8;
+      // ── Ball rolling rotation (proportional to distance traveled) ──
+      ballRotation += speed * dt * 0.8;
+
+      // ── Jump physics ──
+      if (isJumping) {
+        playerY += jumpVelocity * dt;
+        jumpVelocity -= gravity * dt;
+        if (playerY <= 0) {
+          playerY = 0;
+          isJumping = false;
+          jumpVelocity = 0;
+        }
+      }
+
+      // ── Smooth lane movement with easing ──
+      double targetX = currentLane * laneSpacing;
       if ((playerX - targetX).abs() < 0.01) {
         playerX = targetX;
       } else {
-        playerX += (targetX - playerX) * 7.0 * dt;
+        playerX += (targetX - playerX) * 14.0 * dt;
       }
+
+      // ── Clamp playerX to prevent going off-screen ──
+      playerX = playerX.clamp(-maxLaneX, maxLaneX);
 
       // Spawn objects
       double maxVisualZ = 80.0;
       while (cameraAbsoluteZ + maxVisualZ > lastSpawnZ) {
         spawnRow(lastSpawnZ);
-        lastSpawnZ += 15.0;
+        lastSpawnZ += 12.0;
       }
 
       // Collision detection & cleanup
       double playerZ = cameraAbsoluteZ + 1.5;
-      double collisionWidth = 1.3;
+      double collisionWidth = 1.0;
       List<GameObject> toRemove = [];
 
       for (var obj in objects) {
@@ -956,11 +698,15 @@ class _GameScreenState extends State<GameScreen>
         } else {
           double zDist = (obj.absoluteZ - playerZ).abs();
           double xDist = (obj.worldX - playerX).abs();
+          double collisionWidth = 0.7;
 
-          if (obj.type == ObjectType.obstacle && zDist < 1.5) {
+          if (obj.type == ObjectType.obstacle && zDist < 0.6) {
             if (xDist < collisionWidth) {
-              isGameOver = true;
-              _ticker.stop();
+              // Crash only if the player is not jumping high enough (below the smaller barricade height of 0.4)
+              if (playerY < 0.4) {
+                isGameOver = true;
+                _ticker.stop();
+              }
             }
           } else if (obj.type == ObjectType.coin && zDist < 1.5) {
             if (xDist < collisionWidth) {
@@ -978,41 +724,84 @@ class _GameScreenState extends State<GameScreen>
   void spawnRow(double z) {
     final rand = math.Random();
 
-    // Scenery on both sides
-    if (rand.nextDouble() > 0.1) {
-      // Left side scenery — placed wider for bigger road
-      objects.add(GameObject(worldX: -5.5, worldY: 0, absoluteZ: z, type: ObjectType.tree));
-      // Right side scenery
-      objects.add(GameObject(worldX: 5.5, worldY: 0, absoluteZ: z + 2.0, type: ObjectType.tree));
+    // ── Scenery: MUCH MORE trees & bushes (high density) ──
+    // Left side scenery
+    objects.add(GameObject(worldX: -6.5, worldY: 0, absoluteZ: z, type: ObjectType.tree));
+    objects.add(GameObject(worldX: -4.2, worldY: 0, absoluteZ: z + 0.4, type: ObjectType.bush));
+    objects.add(GameObject(worldX: -4.8, worldY: 0, absoluteZ: z + 1.2, type: ObjectType.bush));
+    objects.add(GameObject(worldX: -5.6, worldY: 0, absoluteZ: z + 0.8, type: ObjectType.bush));
+    objects.add(GameObject(worldX: -6.2, worldY: 0, absoluteZ: z + 1.8, type: ObjectType.bush));
+    if (rand.nextDouble() > 0.3) {
+      objects.add(GameObject(worldX: -7.5, worldY: 0, absoluteZ: z + 2.5, type: ObjectType.tree));
+    }
 
-      // Bushes between trees
-      if (rand.nextDouble() > 0.4) {
-        objects.add(GameObject(worldX: -4.5, worldY: 0, absoluteZ: z + 1.0, type: ObjectType.bush));
-        objects.add(GameObject(worldX: 4.5, worldY: 0, absoluteZ: z + 3.0, type: ObjectType.bush));
+    // Right side scenery
+    objects.add(GameObject(worldX: 6.5, worldY: 0, absoluteZ: z + 2.0, type: ObjectType.tree));
+    objects.add(GameObject(worldX: 4.2, worldY: 0, absoluteZ: z + 0.6, type: ObjectType.bush));
+    objects.add(GameObject(worldX: 4.8, worldY: 0, absoluteZ: z + 1.4, type: ObjectType.bush));
+    objects.add(GameObject(worldX: 5.6, worldY: 0, absoluteZ: z + 1.0, type: ObjectType.bush));
+    objects.add(GameObject(worldX: 6.2, worldY: 0, absoluteZ: z + 2.2, type: ObjectType.bush));
+    if (rand.nextDouble() > 0.3) {
+      objects.add(GameObject(worldX: 7.5, worldY: 0, absoluteZ: z + 4.0, type: ObjectType.tree));
+    }
+
+    // Additional random bushes scattered on the sides
+    for (int i = 0; i < 5; i++) {
+      if (rand.nextDouble() > 0.2) {
+        double side = rand.nextBool() ? -1.0 : 1.0;
+        objects.add(GameObject(
+          worldX: side * (3.5 + rand.nextDouble() * 3.5),
+          worldY: 0,
+          absoluteZ: z + 3.0 + rand.nextDouble() * 5.0,
+          type: ObjectType.bush,
+        ));
       }
     }
 
-    // Obstacles on road (wider lane spacing)
-    if (rand.nextDouble() > 0.35) {
+    // Obstacles on road (with reduced lane spacing)
+    // The barricades should be small bit and can be in 3 lines (lanes) across the road.
+    if (rand.nextDouble() > 0.3) {
+      // Spawn barricade in a primary lane
       int lane = rand.nextInt(3) - 1;
-      objects.add(GameObject(worldX: lane * 1.8, worldY: 0, absoluteZ: z + 2.0, type: ObjectType.obstacle));
+      objects.add(GameObject(
+        worldX: lane * laneSpacing,
+        worldY: 0,
+        absoluteZ: z + 2.0,
+        type: ObjectType.obstacle,
+      ));
 
-      // Sometimes add a second obstacle in another lane
-      if (rand.nextDouble() > 0.6) {
+      // Sometimes add a second barricade in another lane at the same Z or slightly offset
+      if (rand.nextDouble() > 0.45) {
         int lane2 = (lane == 0) ? (rand.nextBool() ? -1 : 1) : 0;
-        objects.add(GameObject(worldX: lane2 * 1.8, worldY: 0, absoluteZ: z + 4.0, type: ObjectType.obstacle));
+        objects.add(GameObject(
+          worldX: lane2 * laneSpacing,
+          worldY: 0,
+          absoluteZ: z + 2.0, // Same Z creates lines across the road
+          type: ObjectType.obstacle,
+        ));
+
+        // Sometimes add a third barricade so you have a complete blockade across all 3 lanes, forcing a jump!
+        if (rand.nextDouble() > 0.35) {
+          int lane3 = -lane - lane2;
+          objects.add(GameObject(
+            worldX: lane3 * laneSpacing,
+            worldY: 0,
+            absoluteZ: z + 2.0,
+            type: ObjectType.obstacle,
+          ));
+        }
       }
     }
 
-    // Coins (wider lane spacing)
+    // Coins (with reduced lane spacing)
     if (rand.nextDouble() > 0.4) {
       int coinLane = rand.nextInt(3) - 1;
       int coinCount = rand.nextInt(3) + 1;
       for (int i = 0; i < coinCount; i++) {
         objects.add(GameObject(
-          worldX: coinLane * 1.8,
+          worldX: coinLane * laneSpacing,
           worldY: 0,
-          absoluteZ: z + 5.0 + (i * 2.0),
+          absoluteZ: z + 5.5 + (i * 2.0),
           type: ObjectType.coin,
         ));
       }
@@ -1027,6 +816,14 @@ class _GameScreenState extends State<GameScreen>
   void onSwipeRight() {
     if (!isStarted || isGameOver) return;
     if (currentLane < 1) currentLane++;
+  }
+
+  void onJump() {
+    if (!isStarted || isGameOver) return;
+    if (!isJumping) {
+      isJumping = true;
+      jumpVelocity = 7.0;
+    }
   }
 
   // ── Build Object Widgets ──
@@ -1048,8 +845,8 @@ class _GameScreenState extends State<GameScreen>
 
     switch (obj.type) {
       case ObjectType.tree:
-        baseWidth = 200;
-        baseHeight = 320;
+        baseWidth = 300; // BIGGER trees
+        baseHeight = 480;
         content = SizedBox(
           width: baseWidth,
           height: baseHeight,
@@ -1058,8 +855,8 @@ class _GameScreenState extends State<GameScreen>
         break;
 
       case ObjectType.bush:
-        baseWidth = 90;
-        baseHeight = 65;
+        baseWidth = 130; // Slightly bigger bushes
+        baseHeight = 100;
         content = SizedBox(
           width: baseWidth,
           height: baseHeight,
@@ -1068,8 +865,8 @@ class _GameScreenState extends State<GameScreen>
         break;
 
       case ObjectType.obstacle:
-        baseWidth = 130;
-        baseHeight = 150;
+        baseWidth = 90;
+        baseHeight = 90;
         content = SizedBox(
           width: baseWidth,
           height: baseHeight,
@@ -1108,10 +905,10 @@ class _GameScreenState extends State<GameScreen>
     if (!isStarted && !isGameOver) return const SizedBox.shrink();
 
     double relativeZ = 1.5;
-    ProjectedPoint p = proj.project(playerX, 0, relativeZ);
+    ProjectedPoint p = proj.project(playerX, playerY, relativeZ);
 
-    double baseWidth = 180;
-    double baseHeight = 150;
+    double baseWidth = 135;
+    double baseHeight = 135;
 
     return Positioned(
       left: p.x - (baseWidth / 2),
@@ -1119,12 +916,17 @@ class _GameScreenState extends State<GameScreen>
       width: baseWidth,
       height: baseHeight,
       child: Transform.scale(
-        scale: p.scale * 2.0,
+        scale: p.scale * 1.85,
         alignment: Alignment.bottomCenter,
         child: SizedBox(
           width: baseWidth,
           height: baseHeight,
-          child: CustomPaint(painter: _CarPainter()),
+          child: CustomPaint(
+            painter: _DuckPainter(
+              rotation: ballRotation,
+              jumpHeight: playerY,
+            ),
+          ),
         ),
       ),
     );
@@ -1136,16 +938,39 @@ class _GameScreenState extends State<GameScreen>
 
     return Scaffold(
       backgroundColor: const Color(0xFF0D1B2A),
-      body: GestureDetector(
-        onHorizontalDragEnd: (details) {
-          if (details.primaryVelocity == null) return;
-          if (details.primaryVelocity! < -30) {
-            onSwipeLeft();
-          } else if (details.primaryVelocity! > 30) {
-            onSwipeRight();
+      body: Focus(
+        autofocus: true,
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent && 
+              (event.logicalKey == LogicalKeyboardKey.space ||
+               event.logicalKey == LogicalKeyboardKey.arrowUp)) {
+            onJump();
+            return KeyEventResult.handled;
           }
+          if (event is KeyDownEvent && 
+              event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+            onSwipeLeft();
+            return KeyEventResult.handled;
+          }
+          if (event is KeyDownEvent && 
+              event.logicalKey == LogicalKeyboardKey.arrowRight) {
+            onSwipeRight();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
         },
-        child: LayoutBuilder(
+        child: GestureDetector(
+          // Tap anywhere to jump (great for mobile!)
+          onTap: () => onJump(),
+          onHorizontalDragEnd: (details) {
+            if (details.primaryVelocity == null) return;
+            if (details.primaryVelocity! < -30) {
+              onSwipeLeft();
+            } else if (details.primaryVelocity! > 30) {
+              onSwipeRight();
+            }
+          },
+          child: LayoutBuilder(
           builder: (context, constraints) {
             if (constraints.maxWidth == 0) return Container();
 
@@ -1166,6 +991,7 @@ class _GameScreenState extends State<GameScreen>
                     proj: proj,
                     segmentLength: 2.0,
                     maxZ: 80.0,
+                    laneSpacing: laneSpacing,
                   ),
                   size: Size.infinite,
                 ),
@@ -1173,7 +999,7 @@ class _GameScreenState extends State<GameScreen>
                 // ── Game Objects ──
                 ...sortedObjects.map((obj) => buildObject(obj, proj)),
 
-                // ── Player Car ──
+                // ── Player Ball ──
                 buildPlayer(proj),
 
                 // ── HUD Overlay ──
@@ -1184,10 +1010,10 @@ class _GameScreenState extends State<GameScreen>
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.5),
+                      color: Colors.black.withOpacity( 0.5),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.2),
+                        color: Colors.white.withOpacity( 0.2),
                       ),
                     ),
                     child: Row(
@@ -1216,10 +1042,10 @@ class _GameScreenState extends State<GameScreen>
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.5),
+                      color: Colors.black.withOpacity( 0.5),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                        color: const Color(0xFFFFD600).withValues(alpha: 0.3),
+                        color: const Color(0xFFFFD600).withOpacity( 0.3),
                       ),
                     ),
                     child: Row(
@@ -1265,7 +1091,7 @@ class _GameScreenState extends State<GameScreen>
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.4),
+                      color: Colors.black.withOpacity( 0.4),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
@@ -1288,7 +1114,7 @@ class _GameScreenState extends State<GameScreen>
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.4),
+                        color: Colors.black.withOpacity( 0.4),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Row(
@@ -1304,7 +1130,7 @@ class _GameScreenState extends State<GameScreen>
                               shape: BoxShape.circle,
                               color: active
                                   ? const Color(0xFFFFCA28)
-                                  : Colors.white.withValues(alpha: 0.3),
+                                  : Colors.white.withOpacity( 0.3),
                             ),
                           );
                         }),
@@ -1313,17 +1139,51 @@ class _GameScreenState extends State<GameScreen>
                   ),
                 ),
 
+                // Jump hint (show briefly)
+                if (isStarted && !isGameOver && !isJumping && playerY == 0)
+                  Positioned(
+                    bottom: 80,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withOpacity( 0.3),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          "Tap / Space to Jump",
+                          style: TextStyle(
+                            color: Colors.white.withOpacity( 0.5),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
                 // ── Start Screen ──
                 if (!isStarted && !isGameOver)
                   Container(
-                    color: Colors.black.withValues(alpha: 0.75),
+                    color: Colors.black.withOpacity( 0.75),
                     child: Center(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          // Duck icon on start screen
+                          Container(
+                            width: 100,
+                            height: 100,
+                            margin: const EdgeInsets.only(bottom: 16),
+                            child: CustomPaint(
+                              painter: _DuckPainter(rotation: 0, jumpHeight: 0),
+                            ),
+                          ),
                           // Title
                           Text(
-                            "ENDLESS\nRUNNER 3D",
+                            "DUCKY\nRUNNER",
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: const Color(0xFFFFCA28),
@@ -1336,15 +1196,6 @@ class _GameScreenState extends State<GameScreen>
                               ],
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            "Swipe Left / Right to Move",
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.7),
-                              fontSize: 16,
-                              letterSpacing: 1.5,
-                            ),
-                          ),
                           const SizedBox(height: 48),
                           ElevatedButton(
                             onPressed: startGame,
@@ -1355,15 +1206,16 @@ class _GameScreenState extends State<GameScreen>
                                 borderRadius: BorderRadius.circular(30),
                               ),
                               elevation: 8,
-                              shadowColor: const Color(0xFFFFCA28).withValues(alpha: 0.4),
+                              shadowColor: const Color(0xFFFFCA28).withOpacity( 0.4),
                             ),
                             child: const Text(
-                              "START GAME",
+                              "Start Game",
                               style: TextStyle(
+                                fontFamily: 'Geist',
                                 fontSize: 22,
                                 fontWeight: FontWeight.bold,
                                 color: Color(0xFF1A1A1A),
-                                letterSpacing: 2,
+                                letterSpacing: 1,
                               ),
                             ),
                           ),
@@ -1371,7 +1223,7 @@ class _GameScreenState extends State<GameScreen>
                           Text(
                             "Collect coins. Avoid obstacles.",
                             style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.4),
+                              color: Colors.white.withOpacity( 0.4),
                               fontSize: 13,
                             ),
                           ),
@@ -1383,7 +1235,7 @@ class _GameScreenState extends State<GameScreen>
                 // ── Game Over Screen ──
                 if (isGameOver)
                   Container(
-                    color: Colors.black.withValues(alpha: 0.8),
+                    color: Colors.black.withOpacity( 0.8),
                     child: Center(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -1404,7 +1256,7 @@ class _GameScreenState extends State<GameScreen>
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.1),
+                              color: Colors.white.withOpacity( 0.1),
                               borderRadius: BorderRadius.circular(16),
                             ),
                             child: Column(
@@ -1466,15 +1318,16 @@ class _GameScreenState extends State<GameScreen>
                                 borderRadius: BorderRadius.circular(30),
                               ),
                               elevation: 8,
-                              shadowColor: const Color(0xFFFFCA28).withValues(alpha: 0.4),
+                              shadowColor: const Color(0xFFFFCA28).withOpacity( 0.4),
                             ),
                             child: const Text(
-                              "PLAY AGAIN",
+                              "Play Again",
                               style: TextStyle(
+                                fontFamily: 'Geist',
                                 fontSize: 22,
                                 fontWeight: FontWeight.bold,
                                 color: Color(0xFF1A1A1A),
-                                letterSpacing: 2,
+                                letterSpacing: 1,
                               ),
                             ),
                           ),
@@ -1487,7 +1340,6 @@ class _GameScreenState extends State<GameScreen>
           },
         ),
       ),
-    );
+    ));
   }
 }
-
